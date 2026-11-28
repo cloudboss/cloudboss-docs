@@ -292,13 +292,18 @@ func (r renderer) writeConfiguration() error {
 
 	if len(r.schema.ConfigurationFields) > 0 {
 		b.WriteString("\n## Fields\n\n")
-		writeObjectFieldCards(
+		if err := r.writeObjectFieldCards(
 			&b,
+			"config",
+			"fields",
 			r.schema.ConfigurationFields,
 			r.schema.ConfigurationDefaults,
 			nil,
+			configFieldLocations(r.index),
 			configDoc.Fields,
-		)
+		); err != nil {
+			return err
+		}
 	} else {
 		b.WriteString("\nThis library declares an empty configuration schema.\n")
 	}
@@ -506,11 +511,22 @@ func (r renderer) writeKind(cat category, name string, ts *runtime.TypeSchema) e
 	b.WriteString("}\n")
 	b.WriteString("```\n")
 
-	r.writeFieldTable(&b, "Inputs", ts.Inputs, inputFieldLocations(r.index, cat.Kind, name),
-		true, ts.Defaults, ts.SensitiveInputs, typeDoc.Fields)
+	outputDoc, err := r.outputComment(cat, name)
+	if err != nil {
+		return err
+	}
+
+	if err := r.writeFieldTable(&b, "Inputs", "input", ts.Inputs,
+		inputFieldLocations(r.index, cat.Kind, name),
+		true, ts.Defaults, ts.SensitiveInputs, typeDoc.Fields); err != nil {
+		return err
+	}
 	r.writeConstraints(&b, ts.Constraints)
-	r.writeFieldTable(&b, "Outputs", ts.Outputs, outputFieldLocations(r.index, cat.Kind, name),
-		false, nil, ts.SensitiveOutputs, nil)
+	if err := r.writeFieldTable(&b, "Outputs", "output", ts.Outputs,
+		outputFieldLocations(r.index, cat.Kind, name),
+		false, nil, ts.SensitiveOutputs, outputDoc.Fields); err != nil {
+		return err
+	}
 
 	return writeFile(filepath.Join(r.outDir, cat.Dir, name+".md"), b.String())
 }
@@ -520,6 +536,14 @@ func (r renderer) kindComment(cat category, name string) (typeComment, error) {
 		return typeComment{}, nil
 	}
 	loc := r.index.InputTypes[cat.Kind][name]
+	return r.comments.typeAt(loc)
+}
+
+func (r renderer) outputComment(cat category, name string) (typeComment, error) {
+	if r.index == nil {
+		return typeComment{}, nil
+	}
+	loc := r.index.OutputTypes[cat.Kind][name]
 	return r.comments.typeAt(loc)
 }
 
@@ -538,13 +562,27 @@ func (r renderer) sourceLocation(loc goschema.GoLocation) string {
 	return ""
 }
 
-func writeObjectFieldCards(
+func (r renderer) writeObjectFieldCards(
 	b *strings.Builder,
+	scope string,
+	topAnchor string,
 	fields []typecheck.ObjectField,
 	defaults []lang.DefaultSpec,
 	sensitive []string,
+	locations map[string]goschema.GoLocation,
 	comments map[string]string,
-) {
+) error {
+	topSpecs := make([]topFieldSpec, len(fields))
+	for i, field := range fields {
+		topSpecs[i] = topFieldSpec{
+			Name: field.Name,
+			Type: displayObjectFieldType(field),
+		}
+	}
+	plan, err := buildObjectPlan(scope, topAnchor, topSpecs, defaults, locations, r.comments)
+	if err != nil {
+		return err
+	}
 	defaultMap := defaultsByField(defaults)
 	valueDefaults := valueDefaultsByField(defaults)
 	sensitiveSet := stringSet(sensitive)
@@ -552,67 +590,111 @@ func writeObjectFieldCards(
 	for _, field := range fields {
 		_, hasDefault := defaultMap[field.Name]
 		valueDefault, hasValueDefault := valueDefaults[field.Name]
+		typ := displayObjectFieldType(field)
+		typeHTML, hasLinks := resolveTypeHTML(typ, plan.links[fieldLinkKey{fieldName: field.Name}])
+		if !hasLinks {
+			typeHTML = ""
+		}
+		description := comments[field.Name]
+		if description == "" {
+			var err error
+			description, err = nestedFieldDescription(locations[field.Name], r.comments)
+			if err != nil {
+				return err
+			}
+		}
 		writeFieldCard(b,
 			fieldCard{
 				Name:            field.Name,
-				Type:            displayObjectFieldType(field),
+				Type:            typ,
+				TypeHTML:        typeHTML,
 				IncludeRequired: true,
 				Required:        objectFieldRequired(field, hasDefault),
 				Sensitive:       sensitiveSet[field.Name],
 				HasDefault:      hasValueDefault,
 				Default:         valueDefault.Value,
-				Description:     comments[field.Name],
+				Description:     description,
 			},
 		)
 	}
 	b.WriteString("</div>\n")
+	return writeNestedObjectSections(b, plan, true, defaults, locations, r.comments)
 }
 
 func (r renderer) writeFieldTable(
 	b *strings.Builder,
 	title string,
+	scope string,
 	fields map[string]typecheck.Type,
 	locations map[string]goschema.GoLocation,
 	includeInputColumns bool,
 	defaults []lang.DefaultSpec,
 	sensitive []string,
 	comments map[string]string,
-) {
+) error {
 	fmt.Fprintf(b, "\n## %s\n\n", title)
 	if len(fields) == 0 {
 		fmt.Fprintf(b, "This kind has no %s.\n", strings.ToLower(title))
-		return
+		return nil
+	}
+	names := sortedFieldNames(fields, locations)
+	topSpecs := make([]topFieldSpec, len(names))
+	for i, name := range names {
+		topSpecs[i] = topFieldSpec{Name: name, Type: fields[name]}
+	}
+	topAnchor := strings.ToLower(title)
+	plan, err := buildObjectPlan(scope, topAnchor, topSpecs, defaults, locations, r.comments)
+	if err != nil {
+		return err
 	}
 	defaultMap := defaultsByField(defaults)
 	valueDefaults := valueDefaultsByField(defaults)
 	sensitiveSet := stringSet(sensitive)
 	b.WriteString("<div class=\"ub-fields\">\n")
-	for _, name := range sortedFieldNames(fields, locations) {
+	for _, name := range names {
 		_, hasDefault := defaultMap[name]
 		valueDefault, hasValueDefault := valueDefaults[name]
 		required := false
 		if includeInputColumns {
 			required = fieldRequired(fields[name], hasDefault)
 		}
+		typeHTML, hasLinks := resolveTypeHTML(
+			fields[name],
+			plan.links[fieldLinkKey{fieldName: name}],
+		)
+		if !hasLinks {
+			typeHTML = ""
+		}
+		description := comments[name]
+		if description == "" {
+			var err error
+			description, err = nestedFieldDescription(locations[name], r.comments)
+			if err != nil {
+				return err
+			}
+		}
 		writeFieldCard(b,
 			fieldCard{
 				Name:            name,
 				Type:            fields[name],
+				TypeHTML:        typeHTML,
 				IncludeRequired: includeInputColumns,
 				Required:        required,
 				Sensitive:       sensitiveSet[name],
 				HasDefault:      includeInputColumns && hasValueDefault,
 				Default:         valueDefault.Value,
-				Description:     comments[name],
+				Description:     description,
 			},
 		)
 	}
 	b.WriteString("</div>\n")
+	return writeNestedObjectSections(b, plan, includeInputColumns, defaults, locations, r.comments)
 }
 
 type fieldCard struct {
 	Name            string
 	Type            typecheck.Type
+	TypeHTML        string
 	IncludeRequired bool
 	Required        bool
 	Sensitive       bool
@@ -622,8 +704,12 @@ type fieldCard struct {
 }
 
 func writeFieldCard(b *strings.Builder, field fieldCard) {
-	lines := typeLines(field.Type)
-	simple := len(lines) == 1 && len(lines[0]) <= 64
+	var lines []string
+	simple := field.TypeHTML != ""
+	if !simple {
+		lines = typeLines(field.Type)
+		simple = len(lines) == 1 && len(lines[0]) <= 64
+	}
 	className := "ub-field ub-field--complex"
 	if simple {
 		className = "ub-field ub-field--simple"
@@ -633,7 +719,9 @@ func writeFieldCard(b *strings.Builder, field fieldCard) {
 	fmt.Fprintf(b, "<p class=\"ub-field-name\"><strong>%s</strong></p>\n",
 		html.EscapeString(field.Name),
 	)
-	if simple {
+	if field.TypeHTML != "" {
+		fmt.Fprintf(b, "<p class=\"ub-field-type\"><code>%s</code></p>\n", field.TypeHTML)
+	} else if simple {
 		fmt.Fprintf(b, "<p class=\"ub-field-type\"><code>%s</code></p>\n",
 			html.EscapeString(lines[0]),
 		)
@@ -697,18 +785,22 @@ func defaultValueBlock(value string) bool {
 }
 
 func writeFieldDescription(b *strings.Builder, description string) {
+	writeDescriptionParagraphs(b, "ub-field-description", description)
+}
+
+func writeDescriptionParagraphs(b *strings.Builder, className string, description string) {
 	description = strings.TrimSpace(unescapeMarkdownEscapes(description))
 	if description == "" {
 		return
 	}
-	for _, paragraph := range strings.Split(description, "\n\n") {
+	for paragraph := range strings.SplitSeq(description, "\n\n") {
 		paragraph = strings.TrimSpace(paragraph)
 		if paragraph == "" {
 			continue
 		}
 		paragraph = html.EscapeString(paragraph)
 		paragraph = strings.ReplaceAll(paragraph, "\n", "<br>\n")
-		fmt.Fprintf(b, "<p class=\"ub-field-description\">%s</p>\n", paragraph)
+		fmt.Fprintf(b, "<p class=\"%s\">%s</p>\n", className, paragraph)
 	}
 }
 
@@ -773,6 +865,13 @@ func outputFieldLocations(
 	return index.OutputFields[kind][name]
 }
 
+func configFieldLocations(index *goschema.SourceIndex) map[string]goschema.GoLocation {
+	if index == nil {
+		return nil
+	}
+	return index.ConfigFields
+}
+
 func kindCountWord(n int) string {
 	return countWord(n, "kind", "kinds")
 }
@@ -825,7 +924,7 @@ func defaultsByField(defaults []lang.DefaultSpec) map[string]lang.DefaultSpec {
 	out := map[string]lang.DefaultSpec{}
 	for _, def := range defaults {
 		field := strings.TrimPrefix(def.Field, "input.")
-		if strings.Contains(field, ".") || strings.Contains(field, "[") {
+		if field == "" || strings.Contains(field, "[") {
 			continue
 		}
 		out[field] = def
@@ -840,7 +939,7 @@ func valueDefaultsByField(defaults []lang.DefaultSpec) map[string]lang.DefaultSp
 			continue
 		}
 		field := strings.TrimPrefix(def.Field, "input.")
-		if strings.Contains(field, ".") || strings.Contains(field, "[") {
+		if field == "" || strings.Contains(field, "[") {
 			continue
 		}
 		out[field] = def

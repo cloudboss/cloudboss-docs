@@ -19,7 +19,8 @@ type commentReader struct {
 }
 
 type fileComments struct {
-	types map[int]typeComment
+	types  map[int]typeComment
+	fields map[int]fieldComment
 }
 
 type typeComment struct {
@@ -28,6 +29,12 @@ type typeComment struct {
 	Fields map[string]string
 	Path   string
 	Line   int
+	Offset int
+}
+
+type fieldComment struct {
+	Doc   string
+	Owner typeComment
 }
 
 func newCommentReader(rootDir string) *commentReader {
@@ -38,23 +45,40 @@ func newCommentReader(rootDir string) *commentReader {
 }
 
 func (r *commentReader) typeAt(loc goschema.GoLocation) (typeComment, error) {
-	if loc.Path == "" {
+	if r == nil || loc.Path == "" {
 		return typeComment{}, nil
 	}
-	path := loc.Path
+	fc, err := r.loadFile(loc.Path)
+	if err != nil {
+		return typeComment{}, err
+	}
+	return fc.types[loc.Offset], nil
+}
+
+func (r *commentReader) fieldAt(loc goschema.GoLocation) (fieldComment, error) {
+	if r == nil || loc.Path == "" {
+		return fieldComment{}, nil
+	}
+	fc, err := r.loadFile(loc.Path)
+	if err != nil {
+		return fieldComment{}, err
+	}
+	return fc.fields[loc.Offset], nil
+}
+
+func (r *commentReader) loadFile(path string) (*fileComments, error) {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(r.rootDir, path)
 	}
-	fc, ok := r.files[path]
-	if !ok {
-		parsed, err := parseFileComments(path)
-		if err != nil {
-			return typeComment{}, err
-		}
-		r.files[path] = parsed
-		fc = parsed
+	if fc, ok := r.files[path]; ok {
+		return fc, nil
 	}
-	return fc.types[loc.Offset], nil
+	parsed, err := parseFileComments(path)
+	if err != nil {
+		return nil, err
+	}
+	r.files[path] = parsed
+	return parsed, nil
 }
 
 func parseFileComments(path string) (*fileComments, error) {
@@ -63,7 +87,10 @@ func parseFileComments(path string) (*fileComments, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &fileComments{types: map[int]typeComment{}}
+	out := &fileComments{
+		types:  map[int]typeComment{},
+		fields: map[int]fieldComment{},
+	}
 	for _, decl := range file.Decls {
 		gen, ok := decl.(*ast.GenDecl)
 		if !ok || gen.Tok != token.TYPE {
@@ -74,17 +101,66 @@ func parseFileComments(path string) (*fileComments, error) {
 			if !ok {
 				continue
 			}
-			pos := fset.Position(typ.Name.Pos())
-			out.types[pos.Offset] = typeComment{
+			pos := fset.PositionFor(typ.Name.Pos(), false)
+			tc := typeComment{
 				Name:   typ.Name.Name,
 				Doc:    renderGoDoc(typeDoc(gen, typ)),
 				Fields: fieldComments(typ),
 				Path:   path,
 				Line:   pos.Line,
+				Offset: pos.Offset,
+			}
+			out.types[pos.Offset] = tc
+			if st, ok := typ.Type.(*ast.StructType); ok {
+				indexStructFields(fset, st, tc, out.fields)
 			}
 		}
 	}
 	return out, nil
+}
+
+func indexStructFields(
+	fset *token.FileSet,
+	st *ast.StructType,
+	owner typeComment,
+	out map[int]fieldComment,
+) {
+	if st == nil || st.Fields == nil {
+		return
+	}
+	for _, f := range st.Fields.List {
+		doc := ""
+		if f.Doc != nil {
+			doc = renderGoDoc(f.Doc.Text())
+		}
+		for _, ident := range f.Names {
+			pos := fset.PositionFor(ident.Pos(), false)
+			out[pos.Offset] = fieldComment{
+				Doc:   doc,
+				Owner: owner,
+			}
+		}
+		indexNestedAnonStructs(fset, f.Type, out)
+	}
+}
+
+func indexNestedAnonStructs(fset *token.FileSet, expr ast.Expr, out map[int]fieldComment) {
+	switch t := expr.(type) {
+	case *ast.StarExpr:
+		indexNestedAnonStructs(fset, t.X, out)
+	case *ast.ArrayType:
+		indexNestedAnonStructs(fset, t.Elt, out)
+	case *ast.MapType:
+		indexNestedAnonStructs(fset, t.Value, out)
+	case *ast.IndexExpr:
+		indexNestedAnonStructs(fset, t.Index, out)
+	case *ast.IndexListExpr:
+		for _, idx := range t.Indices {
+			indexNestedAnonStructs(fset, idx, out)
+		}
+	case *ast.StructType:
+		indexStructFields(fset, t, typeComment{}, out)
+	}
 }
 
 func typeDoc(gen *ast.GenDecl, typ *ast.TypeSpec) string {

@@ -966,14 +966,11 @@ func TestWriteConfigurationUsesFieldCards(t *testing.T) {
 	assertFieldCardContains(t, text, "retry-mode", "<code>optional(string)</code>")
 	assertFieldCardContains(t, text, "retry-mode", "<span class=\"ub-default-label\">default</span>")
 	assertFieldCardContains(t, text, "retry-mode", "<code class=\"ub-default-value\">standard</code>")
-	assertContains(t, text, "<p class=\"ub-field-name\"><strong>endpoints</strong></p>")
-	assertContains(t, text, "<summary><code>object</code></summary>")
-	assertContains(t, text, strings.Join([]string{
-		"<pre class=\"ub-field-type-block\"><code>object({",
-		"  s3: optional(string)",
-		"  sts: optional(string)",
-		"})</code></pre>",
-	}, "\n"))
+	assertFieldCardContains(t, text, "endpoints",
+		`<code><a class="ub-type-link" href="#config-endpoints">object</a></code>`)
+	endpointsSection := nestedSectionHTML(t, text, "config-endpoints")
+	assertFieldCardContains(t, endpointsSection, "s3", "<code>optional(string)</code>")
+	assertFieldCardContains(t, endpointsSection, "sts", "<code>optional(string)</code>")
 	assertNotContains(t, text, "Required: <code>false</code>")
 	assertNotContains(t, text, "Sensitive: <code>false</code>")
 }
@@ -998,7 +995,11 @@ func TestWriteFieldTableCompactsScalarFields(t *testing.T) {
 	}
 
 	var b strings.Builder
-	renderer{}.writeFieldTable(&b, "Inputs", fields, nil, true, defaults, []string{"secret"}, nil)
+	if err := (renderer{}).writeFieldTable(
+		&b, "Inputs", "input", fields, nil, true, defaults, []string{"secret"}, nil,
+	); err != nil {
+		t.Fatal(err)
+	}
 	got := b.String()
 
 	assertContains(t, got, "<section class=\"ub-field ub-field--simple\">")
@@ -1011,14 +1012,16 @@ func TestWriteFieldTableCompactsScalarFields(t *testing.T) {
 	assertContains(t, got, "<code class=\"ub-default-value\">server</code>")
 	assertContains(t, got,
 		"<pre class=\"ub-default-value-block\"><code>{ enabled: true }</code></pre>")
-	assertContains(t, got, "<summary><code>object</code></summary>")
-	assertContains(t, got, "<summary><code>optional(object)</code></summary>")
-	assertContains(t, got, strings.Join([]string{
-		"<pre class=\"ub-field-type-block\"><code>object({",
-		"  enabled: boolean",
-		"  name: string",
-		"})</code></pre>",
-	}, "\n"))
+	assertFieldCardContains(t, got, "config",
+		`<code><a class="ub-type-link" href="#input-config">object</a></code>`)
+	assertFieldCardContains(t, got, "maybe-config",
+		`<code>optional(<a class="ub-type-link" href="#input-maybe-config">object</a>)</code>`)
+	configSec := nestedSectionHTML(t, got, "input-config")
+	assertFieldCardContains(t, configSec, "enabled", "<code>boolean</code>")
+	assertFieldCardContains(t, configSec, "name", "<code>string</code>")
+	maybeSec := nestedSectionHTML(t, got, "input-maybe-config")
+	assertFieldCardContains(t, maybeSec, "enabled", "<code>boolean</code>")
+	assertNotContains(t, got, "<pre class=\"ub-field-type-block\">")
 	assertNotContains(t, got, "Required: <code>false</code>")
 	assertNotContains(t, got, "Sensitive: <code>false</code>")
 	assertNotContains(t, got, "| Field | Type |")

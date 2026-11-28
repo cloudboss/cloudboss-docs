@@ -3,6 +3,13 @@
   --ub-reference-font-size: 0.78rem;
   --ub-reference-small-font-size: 0.72rem;
   --ub-reference-field-name-font-size: 0.86rem;
+  --ub-reference-group-title-font-size: 0.94rem;
+  --ub-reference-border-radius: 8px;
+}
+
+.md-typeset {
+  --ub-reference-border-color: color-mix(in srgb, var(--md-default-fg-color) 18%, var(--md-default-bg-color));
+  --ub-reference-header-bg: color-mix(in srgb, var(--md-accent-fg-color) 5%, var(--md-default-bg-color));
 }
 
 .md-grid {
@@ -36,14 +43,32 @@
   max-width: 48rem;
 }
 
+.md-typeset .ub-fields,
+.md-typeset .ub-nested-object,
+.md-typeset .ub-constraint {
+  background: var(--md-default-bg-color);
+  border: 1px solid var(--ub-reference-border-color);
+  border-radius: var(--ub-reference-border-radius);
+}
+
+.md-typeset .ub-fields {
+  padding: 0.75rem 1rem;
+}
+
 .md-typeset .ub-field {
-  border-top: 0.05rem solid var(--md-default-fg-color--lightest);
   padding: 0.55rem 0;
 }
 
+.md-typeset .ub-field + .ub-field {
+  border-top: 0.05rem solid var(--md-default-fg-color--lightest);
+}
+
 .md-typeset .ub-field:first-child {
-  border-top: 0;
   padding-top: 0;
+}
+
+.md-typeset .ub-field:last-child {
+  padding-bottom: 0;
 }
 
 .md-typeset .ub-field-header {
@@ -62,6 +87,8 @@
 .md-typeset .ub-field-name {
   font-size: var(--ub-reference-field-name-font-size);
   font-weight: 700;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .md-typeset .ub-field-type,
@@ -71,7 +98,15 @@
 }
 
 .md-typeset .ub-field-type code {
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.md-typeset .ub-type-link {
+  color: var(--md-typeset-a-color);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.14em;
 }
 
 .md-typeset .ub-field-meta {
@@ -211,12 +246,10 @@
   margin: 0.25rem 0 0;
 }
 
-.md-typeset details.ub-field-type-details[open] .ub-field-type-block {
-  background: color-mix(in srgb, var(--md-accent-fg-color) 7%, #ffffff);
-  border: 1px solid var(--md-default-fg-color--lightest);
-  border-left: 3px solid var(--md-accent-fg-color);
-  border-radius: 7px;
-  padding: 0.45rem 0.6rem;
+.md-typeset details.ub-field-type-details[open] .ub-field-type-block,
+.md-typeset details.ub-constraint-logic[open] dl {
+  border-left: 0.1rem solid var(--md-default-fg-color--lightest);
+  padding: 0.35rem 0 0.35rem 0.65rem;
 }
 
 .md-typeset .ub-field-type-block code {
@@ -228,6 +261,76 @@
   margin-top: 0.35rem;
 }
 
+.md-typeset .ub-nested-objects {
+  margin-top: 1.6rem;
+}
+
+.md-typeset .ub-nested-object {
+  margin: 1.6rem 0;
+}
+
+.md-typeset .ub-nested-object-header {
+  background: var(--ub-reference-header-bg);
+  border-bottom: 1px solid var(--ub-reference-border-color);
+  border-radius: calc(var(--ub-reference-border-radius) - 1px)
+    calc(var(--ub-reference-border-radius) - 1px) 0 0;
+  padding: 0.75rem 1rem;
+}
+
+.md-typeset .ub-nested-object > .ub-fields {
+  background: transparent;
+  border: 0;
+}
+
+.md-typeset .ub-nested-object:has(.ub-nested-object-title:target) {
+  border-color: var(--md-accent-fg-color);
+}
+
+.md-typeset .ub-nested-object-title,
+.md-typeset .ub-constraint-group-title {
+  border: 0;
+  color: var(--md-default-fg-color);
+  font-size: var(--ub-reference-group-title-font-size);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  margin: 0 0 0.35rem;
+  overflow-wrap: anywhere;
+  padding: 0;
+  scroll-margin-top: 5rem;
+}
+
+.md-typeset .ub-nested-object-title:target {
+  color: var(--md-accent-fg-color);
+}
+
+.md-typeset .ub-nested-object-title code {
+  color: inherit;
+  font-size: 0.98em;
+  font-weight: 700;
+}
+
+.md-typeset .ub-nested-object-qualifier {
+  color: var(--md-default-fg-color--light);
+  font-size: 0.84em;
+  font-weight: 400;
+}
+
+.md-typeset .ub-nested-object-used-by {
+  color: var(--md-default-fg-color--light);
+  font-size: var(--ub-reference-small-font-size);
+  line-height: 1.4;
+  margin: 0.3rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.md-typeset .ub-nested-object-description {
+  color: var(--md-default-fg-color--light);
+  font-size: var(--ub-reference-font-size);
+  line-height: 1.45;
+  margin: 0.4rem 0 0;
+}
+
 .md-typeset .ub-constraints {
   margin-top: 0.4rem;
 }
@@ -236,24 +339,13 @@
   margin: 1rem 0 1.15rem;
 }
 
-.md-typeset .ub-constraint-group-title {
-  border: 0;
-  font-size: 0.92rem;
-  letter-spacing: -0.005em;
-  margin: 0 0 0.35rem;
-  padding: 0;
-}
-
 .md-typeset .ub-constraint {
-  background: transparent;
-  border: 1px solid var(--md-default-fg-color--lightest);
-  border-radius: 7px;
-  margin: 0.35rem 0;
-  padding: 0.5rem 0.65rem;
+  margin: 0.55rem 0;
+  padding: 0.65rem 1rem;
 }
 
 .md-typeset .ub-constraint-summary {
-  font-size: 0.8rem;
+  font-size: inherit;
   font-weight: 400;
 }
 
@@ -268,14 +360,6 @@
   margin: 0.35rem 0 0;
 }
 
-.md-typeset details.ub-constraint-logic[open] dl {
-  background: color-mix(in srgb, var(--md-accent-fg-color) 7%, #ffffff);
-  border: 1px solid var(--md-default-fg-color--lightest);
-  border-left: 3px solid var(--md-accent-fg-color);
-  border-radius: 7px;
-  padding: 0.45rem 0.6rem;
-}
-
 .md-typeset .ub-constraint-logic dt {
   color: var(--md-default-fg-color--light);
   font-weight: 700;
@@ -288,13 +372,15 @@
 }
 
 @media screen and (max-width: 44.984375em) {
+  .md-typeset .ub-fields,
+  .md-typeset .ub-nested-object-header,
+  .md-typeset .ub-constraint {
+    padding: 0.65rem 0.75rem;
+  }
+
   .md-typeset .ub-field-header,
   .md-typeset .ub-constraint-logic dl {
     display: block;
-  }
-
-  .md-typeset .ub-field-type code {
-    white-space: normal;
   }
 
   .md-typeset .ub-constraint-logic dd {
