@@ -595,6 +595,7 @@ func goDownloadModule(dir string, modulePath string) error {
 func currentModulePath(dir string) (string, error) {
 	cmd := exec.Command("go", "list", "-m", "-f", "{{.Path}}")
 	cmd.Dir = dir
+	cmd.Env = append(cmd.Environ(), "GOWORK=off")
 	out, err := cmd.Output()
 	if err != nil {
 		return "", fmt.Errorf("read module path: %w", err)

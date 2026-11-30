@@ -648,3 +648,19 @@ func nestedSectionHTML(t *testing.T, text, id string) string {
 	t.Fatalf("expected balanced nested section end for %q in %q", id, text)
 	return ""
 }
+
+func TestOpenObjectTypes(t *testing.T) {
+	empty := typecheck.TOpenObject(nil)
+	if got := strings.Join(typeLines(empty), "\n"); got != "open(object({}))" {
+		t.Fatalf("unexpected empty open type: %s", got)
+	}
+	nested := typecheck.TList(empty)
+	if got := typeSummary(nested); got != "list(open(object))" {
+		t.Fatalf("unexpected open summary: %s", got)
+	}
+	closed := typecheck.TObject(nil)
+	if objectDedupKey(empty, typeComment{}, goschema.GoLocation{}, "", nil) ==
+		objectDedupKey(closed, typeComment{}, goschema.GoLocation{}, "", nil) {
+		t.Fatal("open and closed objects must have separate identities")
+	}
+}

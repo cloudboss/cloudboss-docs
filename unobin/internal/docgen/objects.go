@@ -29,6 +29,7 @@ type objectRef struct {
 }
 
 type objectSection struct {
+	open          bool
 	id            string
 	title         string
 	fromFieldName bool
@@ -99,6 +100,7 @@ func buildObjectPlan(
 				continue
 			}
 			sec := &objectSection{
+				open:          item.typ.Open,
 				ownerName:     owner.Name,
 				description:   owner.Doc,
 				canonicalPath: fieldPath,
@@ -211,6 +213,9 @@ func objectDedupKey(
 	defaults []lang.DefaultSpec,
 ) string {
 	relDefaults := subtreeDefaultsKey(path, defaults)
+	if obj.Open {
+		relDefaults += "|open"
+	}
 	if owner.Path != "" {
 		return fmt.Sprintf("type:%s:%d|%s", owner.Path, owner.Offset, relDefaults)
 	}
@@ -467,6 +472,9 @@ func writeNestedObjectSections(
 			writeUsedBy(b, plan.topAnchor, sec.refs)
 		}
 		writeDescriptionParagraphs(b, "ub-nested-object-description", sec.description)
+		if sec.open {
+			writeOpenObjectNote(b, "This object")
+		}
 		b.WriteString("</header>\n")
 		b.WriteString("<div class=\"ub-fields\">\n")
 		for _, field := range sec.fields {
