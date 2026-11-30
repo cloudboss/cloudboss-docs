@@ -1420,3 +1420,56 @@ func assertBefore(t *testing.T, haystack, left, right string) {
 		t.Fatalf("expected %q to appear before %q in %q", left, right, haystack)
 	}
 }
+
+func TestGenerateOpenObjects(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"go.mod", "library.go"} {
+		data, err := os.ReadFile(filepath.Join("testdata", "openobjects", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, filepath.Join(root, name), string(data))
+	}
+	analysis, err := goschema.Analyze(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := analysis.Schema.Resources["object"]
+	if !schema.InputsOpen || !schema.OutputsOpen {
+		t.Fatal("expected open roots")
+	}
+	out := filepath.Join(root, "docs", "reference")
+	err = Generate(Options{
+		RootDir: root, OutDir: out,
+		Extra: []goschema.ModuleRoot{{Path: "example.com/none", Dir: root}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(out, "resources", "object.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	assertContains(t, text, "The input object allows extra opaque fields")
+	assertContains(t, text, "The output object allows extra opaque fields")
+	assertContains(t, text, "open(<a")
+	if strings.Contains(text, "<strong>extra</strong>") {
+		t.Fatal("storage field in reference")
+	}
+	config, err := os.ReadFile(filepath.Join(out, "configuration.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertContains(t, string(config), "The configuration object allows extra opaque fields")
+
+	named := schema.Inputs["named"]
+	if named.Kind != typecheck.Map || named.Elem == nil || !named.Elem.Open {
+		t.Fatal("expected extracted map of open manifests")
+	}
+	manifest := schema.Inputs["manifest"]
+	if !manifest.Open {
+		t.Fatal("expected extracted open manifest")
+	}
+	assertContains(t, strings.Join(typeLines(manifest), "\n"), "open(")
+}

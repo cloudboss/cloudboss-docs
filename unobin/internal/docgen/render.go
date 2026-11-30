@@ -290,6 +290,9 @@ func (r renderer) writeConfiguration() error {
 		}
 	}
 
+	if r.schema.ConfigurationOpen {
+		writeOpenObjectNote(&b, "The configuration object")
+	}
 	if len(r.schema.ConfigurationFields) > 0 {
 		b.WriteString("\n## Fields\n\n")
 		if err := r.writeObjectFieldCards(
@@ -304,7 +307,7 @@ func (r renderer) writeConfiguration() error {
 		); err != nil {
 			return err
 		}
-	} else {
+	} else if !r.schema.ConfigurationOpen {
 		b.WriteString("\nThis library declares an empty configuration schema.\n")
 	}
 	writeConstraintSection(
@@ -516,12 +519,18 @@ func (r renderer) writeKind(cat category, name string, ts *runtime.TypeSchema) e
 		return err
 	}
 
+	if ts.InputsOpen {
+		writeOpenObjectNote(&b, "The input object")
+	}
 	if err := r.writeFieldTable(&b, "Inputs", "input", ts.Inputs,
 		inputFieldLocations(r.index, cat.Kind, name),
 		true, ts.Defaults, ts.SensitiveInputs, typeDoc.Fields); err != nil {
 		return err
 	}
 	r.writeConstraints(&b, ts.Constraints)
+	if ts.OutputsOpen {
+		writeOpenObjectNote(&b, "The output object")
+	}
 	if err := r.writeFieldTable(&b, "Outputs", "output", ts.Outputs,
 		outputFieldLocations(r.index, cat.Kind, name),
 		false, nil, ts.SensitiveOutputs, outputDoc.Fields); err != nil {
@@ -994,6 +1003,9 @@ func typeSummary(typ typecheck.Type) string {
 	case typecheck.Union:
 		return "union"
 	case typecheck.Object:
+		if typ.Open {
+			return "open(object)"
+		}
 		return "object"
 	default:
 		return typ.String()
@@ -1044,6 +1056,9 @@ func typeListLines(name string, elems []typecheck.Type) []string {
 
 func objectTypeLines(typ typecheck.Type) []string {
 	if len(typ.Fields) == 0 {
+		if typ.Open {
+			return []string{"open(object({}))"}
+		}
 		return []string{"object({})"}
 	}
 	lines := []string{"object({"}
@@ -1726,4 +1741,9 @@ func writeFile(path, content string) error {
 		return err
 	}
 	return os.WriteFile(path, []byte(content), 0o644)
+}
+
+func writeOpenObjectNote(b *strings.Builder, name string) {
+	fmt.Fprintf(b, "\n%s allows extra opaque fields. ", name)
+	b.WriteString("Extra fields are preserved but cannot be selected individually.\n")
 }
